@@ -187,16 +187,21 @@ const PLAA_I_CATEGORIES = [
   "A hero entering the final battle",
   "The strangest restaurant in the world",
 ];
+const PLAA_I_QUEUE_CUTOFF = "datetime('now', '-15 minutes')";
+const PLAA_I_OPEN_MATCH = `(status IN ('active', 'judging')
+  OR (status = 'waiting' AND created_at >= ${PLAA_I_QUEUE_CUTOFF}))`;
 
 async function getPlaaIState(env, userId, apiOrigin) {
   const [current, waiting, completed, wins, leaderboard] = await Promise.all([
     env.DB.prepare(
       `SELECT * FROM plaa_i_matches
-       WHERE (player_one_id = ? OR player_two_id = ?) AND status != 'cancelled'
+       WHERE (player_one_id = ? OR player_two_id = ?) AND (status = 'completed' OR ${PLAA_I_OPEN_MATCH})
        ORDER BY CASE status WHEN 'waiting' THEN 0 WHEN 'active' THEN 1 WHEN 'judging' THEN 2 ELSE 3 END, created_at DESC
        LIMIT 1`,
     ).bind(userId, userId).first(),
-    env.DB.prepare("SELECT COUNT(*) AS count FROM plaa_i_matches WHERE status = 'waiting'").first(),
+    env.DB.prepare(
+      `SELECT COUNT(*) AS count FROM plaa_i_matches WHERE status = 'waiting' AND created_at >= ${PLAA_I_QUEUE_CUTOFF}`,
+    ).first(),
     env.DB.prepare(
       "SELECT COUNT(*) AS count FROM plaa_i_matches WHERE status = 'completed' AND (player_one_id = ? OR player_two_id = ?)",
     ).bind(userId, userId).first(),
@@ -220,34 +225,34 @@ async function getPlaaIState(env, userId, apiOrigin) {
 }
 
 async function queuePlaaIMatch(env, userId, apiOrigin) {
-  const existing = await env.DB.prepare(
+  const openMatch = env.DB.prepare(
     `SELECT * FROM plaa_i_matches WHERE (player_one_id = ? OR player_two_id = ?)
-     AND status IN ('waiting', 'active', 'judging') ORDER BY created_at DESC LIMIT 1`,
-  ).bind(userId, userId).first();
-  if (existing) return json({ match: await serializePlaaIMatch(env, existing, userId, apiOrigin) });
-
-  const opponent = await env.DB.prepare(
-    `SELECT id FROM plaa_i_matches WHERE status = 'waiting' AND player_one_id != ?
-     AND created_at >= datetime('now', '-15 minutes') ORDER BY created_at ASC LIMIT 1`,
-  ).bind(userId).first();
-  if (opponent) {
-    const joined = await env.DB.prepare(
-      `UPDATE plaa_i_matches SET player_two_id = ?, status = 'active', started_at = CURRENT_TIMESTAMP
-       WHERE id = ? AND status = 'waiting' AND player_two_id IS NULL`,
-    ).bind(userId, opponent.id).run();
-    if (joined.meta.changes) {
-      const match = await env.DB.prepare("SELECT * FROM plaa_i_matches WHERE id = ?").bind(opponent.id).first();
-      return json({ match: await serializePlaaIMatch(env, match, userId, apiOrigin) });
-    }
-  }
-
+     AND ${PLAA_I_OPEN_MATCH} ORDER BY created_at DESC LIMIT 1`,
+  ).bind(userId, userId);
+  const noOpenMatch = `NOT EXISTS (
+    SELECT 1 FROM plaa_i_matches WHERE (player_one_id = ? OR player_two_id = ?) AND ${PLAA_I_OPEN_MATCH}
+  )`;
   const id = crypto.randomUUID();
   const category = PLAA_I_CATEGORIES[Math.floor(Math.random() * PLAA_I_CATEGORIES.length)];
-  await env.DB.prepare(
-    "INSERT INTO plaa_i_matches (id, category, player_one_id) VALUES (?, ?, ?)",
-  ).bind(id, category, userId).run();
-  const match = await env.DB.prepare("SELECT * FROM plaa_i_matches WHERE id = ?").bind(id).first();
-  return json({ match: await serializePlaaIMatch(env, match, userId, apiOrigin) }, 201);
+
+  // Claim an opponent or create a waiting match in a single database transaction.
+  const [, created, { results: [match] }] = await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE plaa_i_matches SET player_two_id = ?, status = 'active', started_at = CURRENT_TIMESTAMP
+       WHERE id = (
+         SELECT id FROM plaa_i_matches
+         WHERE status = 'waiting' AND player_two_id IS NULL AND player_one_id != ?
+           AND created_at >= ${PLAA_I_QUEUE_CUTOFF}
+         ORDER BY created_at ASC, id ASC LIMIT 1
+       ) AND ${noOpenMatch}`,
+    ).bind(userId, userId, userId, userId),
+    env.DB.prepare(
+      `INSERT INTO plaa_i_matches (id, category, player_one_id)
+       SELECT ?, ?, ? WHERE ${noOpenMatch}`,
+    ).bind(id, category, userId, userId, userId),
+    openMatch,
+  ]);
+  return json({ match: await serializePlaaIMatch(env, match, userId, apiOrigin) }, created.meta.changes ? 201 : 200);
 }
 
 async function leavePlaaIMatch(env, userId) {
@@ -295,8 +300,10 @@ async function submitPlaaIEntry(request, env, userId, apiOrigin, matchId) {
     "SELECT COUNT(*) AS count FROM plaa_i_entries WHERE match_id = ? AND generation_id IS NOT NULL",
   ).bind(matchId).first();
   if (Number(entries?.count || 0) === 2) {
-    await env.DB.prepare("UPDATE plaa_i_matches SET status = 'judging' WHERE id = ? AND status = 'active'").bind(matchId).run();
-    await judgePlaaIMatch(env, matchId);
+    const claim = await env.DB.prepare(
+      "UPDATE plaa_i_matches SET status = 'judging' WHERE id = ? AND status = 'active'",
+    ).bind(matchId).run();
+    if (claim.meta.changes) await judgePlaaIMatch(env, matchId);
   }
 
   const updated = await env.DB.prepare("SELECT * FROM plaa_i_matches WHERE id = ?").bind(matchId).first();
@@ -354,6 +361,7 @@ async function judgePlaaIMatch(env, matchId) {
     if (!response.ok) throw new Error(payload.error?.message || "Judge request failed");
     const text = payload.candidates?.[0]?.content?.parts?.find((part) => part.text)?.text;
     const verdict = JSON.parse(text || "{}");
+    if (verdict.winner !== "A" && verdict.winner !== "B") throw new Error("Invalid judge verdict");
     winnerIndex = verdict.winner === "B" ? 1 : 0;
     reason = String(verdict.reason || reason).slice(0, 500);
   } catch (error) {
