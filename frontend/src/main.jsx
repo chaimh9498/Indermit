@@ -14,7 +14,7 @@ ReactDOM.createRoot(document.getElementById("root")).render(
 );
 
 function Root() {
-  const [signupBonusAvailable, setSignupBonusAvailable] = React.useState(false);
+  const [signupBonusCredits, setSignupBonusCredits] = React.useState(0);
 
   React.useEffect(() => {
     let active = true;
@@ -22,9 +22,9 @@ function Root() {
       try {
         const response = await fetch(`${API_URL}/v1/promotions/signup-bonus`);
         const offer = await response.json();
-        if (active) setSignupBonusAvailable(response.ok && offer.available === true);
+        if (active) setSignupBonusCredits(response.ok && offer.available === true ? Number(offer.credits) || 0 : 0);
       } catch {
-        if (active) setSignupBonusAvailable(false);
+        if (active) setSignupBonusCredits(0);
       }
     };
     checkOffer();
@@ -39,15 +39,15 @@ function Root() {
   }, []);
 
   if (!clerkKey) return <SetupPage />;
-  const localization = signupBonusAvailable ? {
+  const localization = signupBonusCredits > 0 ? {
     signUp: {
       start: {
-        title: "Sign up to receive 2 free credits",
+        title: `Sign up to receive ${signupBonusCredits} free ${signupBonusCredits === 1 ? "credit" : "credits"}`,
         subtitle: "Available during the limited launch offer.",
       },
     },
   } : undefined;
-  return <ClerkProvider publishableKey={clerkKey} afterSignOutUrl="/" localization={localization}><App /></ClerkProvider>;
+  return <ClerkProvider publishableKey={clerkKey} afterSignOutUrl="/" localization={localization}><App signupBonusCredits={signupBonusCredits} /></ClerkProvider>;
 }
 
 function SetupPage() {

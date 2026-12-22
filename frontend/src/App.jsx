@@ -11,10 +11,27 @@ const MODELS = [
 ];
 
 const BUNDLES = [
-  { id: "starter", name: "Starter", credits: 100, price: "$5" },
+  { id: "starter", name: "Starter", credits: 100, priceUsd: 5 },
 ];
 
-function App() {
+const EXAMPLES = [
+  {
+    image: "/examples/perfume.webp",
+    alt: "A black perfume bottle on pale stone with an olive branch shadow",
+    prompt: "A matte black perfume bottle on pale travertine, with soft window light and an olive branch casting a shadow.",
+  },
+  {
+    image: "/examples/alpine-train.webp",
+    alt: "A warmly lit train crossing a viaduct above a misty mountain lake",
+    prompt: "A night train crossing an alpine viaduct in blue fog, its warm windows reflected in a mountain lake.",
+  },
+];
+
+function creditLabel(credits) {
+  return credits + (credits === 1 ? " credit" : " credits");
+}
+
+function App({ signupBonusCredits }) {
   const { isLoaded, isSignedIn, getToken } = useAuth();
   const [beta, setBeta] = useState({ loading: true, enrolled: false, role: null, stripeReady: false, stripeMode: "live" });
   const [accessOpen, setAccessOpen] = useState(false);
@@ -72,7 +89,7 @@ function App() {
 
   const content = beta.enrolled
     ? <Studio getToken={getToken} beta={beta} />
-    : <Landing accessCode={accessCode} accessError={accessError} accessOpen={accessOpen} accessBusy={accessBusy} betaLoading={beta.loading} isSignedIn={isSignedIn} signupBonusBalance={beta.signupBonusBalance} onAccessCode={setAccessCode} onAccessOpen={setAccessOpen} onActivate={activateBeta} />;
+    : <Landing signupBonusCredits={signupBonusCredits} accessCode={accessCode} accessError={accessError} accessOpen={accessOpen} accessBusy={accessBusy} betaLoading={beta.loading} isSignedIn={isSignedIn} signupBonusBalance={beta.signupBonusBalance} onAccessCode={setAccessCode} onAccessOpen={setAccessOpen} onActivate={activateBeta} />;
 
   return <>{content}{showSignupBonus && <SignupBonusCelebration credits={beta.signupBonusCredits || 2} onClose={dismissSignupBonus} />}</>;
 }
@@ -86,8 +103,10 @@ function Landing(props) {
         <section className="hero"><div className="hero-copy">
           <h1>AI image generation.<br /><span>All in one place.</span></h1>
           <p>Indermit brings leading AI image generators into one simple platform. Buy credits once and use them across every available model without needing to handle separate apps, subscriptions, or accounts.</p>
+          <a className="landing-pricing-link" href="#landing-pricing">Compare models and prices</a>
           <section className="studio-preview" aria-label="Indermit Studio preview"><Composer isSignedIn={props.isSignedIn} onActivate={props.onActivate} /></section>
         </div></section>
+        <LandingDetails signupBonusCredits={props.signupBonusCredits} />
       </main>
       <SiteFooter />
       {props.accessOpen && <div className="modal-backdrop" onMouseDown={() => props.onAccessOpen(false)}><section className="access-card" onMouseDown={(event) => event.stopPropagation()}>
@@ -100,6 +119,49 @@ function Landing(props) {
         </form>
         {!props.isSignedIn && <div className="access-auth"><span>Then sign in or create an account:</span><div><SignInButton mode="modal"><button className="button button-secondary">Sign in</button></SignInButton><SignUpButton mode="modal"><button className="button button-secondary">Create account</button></SignUpButton></div></div>}
       </section></div>}
+    </div>
+  );
+}
+
+function LandingDetails({ signupBonusCredits }) {
+  const pack = BUNDLES[0];
+  return (
+    <div className="landing-details">
+      <section aria-labelledby="landing-pricing">
+        <h2 id="landing-pricing">Models and pricing</h2>
+        <p>
+          <strong>{pack.credits} credits for {formatMoney(pack.priceUsd)} USD.</strong>{" "}
+          One-time purchase and the minimum paid pack.
+        </p>
+        {signupBonusCredits > 0 && (
+          <p>Eligible new accounts get {creditLabel(signupBonusCredits)} free while the signup offer lasts.</p>
+        )}
+        <p>Checkout requires a verified email. New purchases are limited to 25 paying accounts during the beta. Existing paying accounts can top up at a balance of 5 credits or less.</p>
+        <ul className="landing-models">
+          {MODELS.filter((model) => model.enabled).map((model) => (
+            <li key={model.id}>
+              <span>{model.provider}</span>
+              <strong>{model.name}</strong>
+              {model.id === "auto" && <span>Uses Google Nano Banana 2 Lite.</span>}
+              <span>{creditLabel(model.credits)} · about {formatMoney(model.credits * pack.priceUsd / pack.credits)} USD per image</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+      <section aria-labelledby="landing-examples">
+        <h2 id="landing-examples">Prompt examples</h2>
+        <div className="landing-gallery">
+          {EXAMPLES.map((example) => (
+            <figure key={example.image}>
+              <img src={example.image} alt={example.alt} loading="lazy" decoding="async" />
+              <figcaption>
+                <span>Model used: OpenAI image generation in ChatGPT</span>
+                <p>{example.prompt}</p>
+              </figcaption>
+            </figure>
+          ))}
+        </div>
+      </section>
     </div>
   );
 }
@@ -258,17 +320,17 @@ function Studio({ getToken, beta }) {
         {sourceImage && <div className="source-image-preview"><img src={sourceImage.previewUrl} alt="Image selected for editing" /><div><strong>Editing this image</strong><span>{sourceImage.generationId ? "Generated with Indermit" : `${sourceImage.name} · ${(sourceImage.size / 1024 / 1024).toFixed(2)} MB`}</span></div><button type="button" onClick={() => setSourceImage(null)} aria-label="Remove selected image"><X size={15} /></button></div>}
         <div className="composer-controls">
         <label className="upload-control"><Paperclip size={16} /><span>{sourceImage ? "Change" : "Upload"}</span><input type="file" accept="image/png,image/jpeg,image/webp" onChange={chooseSourceImage} /></label>
-        <label className="live-select"><span><small>Model</small><strong>{activeModel.provider} · {activeModel.name}</strong></span><select value={model} onChange={(event) => setModel(event.target.value)}>{MODELS.map((item) => <option key={item.id} value={item.id} disabled={!item.enabled}>{item.provider} · {item.name}{!item.enabled ? " — Coming soon" : ` — ${item.credits} credits`}</option>)}</select><ChevronDown size={15} /></label>
+        <label className="live-select"><span><small>Model</small><strong>{activeModel.provider} · {activeModel.name}</strong></span><select value={model} onChange={(event) => setModel(event.target.value)}>{MODELS.map((item) => <option key={item.id} value={item.id} disabled={!item.enabled}>{item.provider} · {item.name}{!item.enabled ? " — Coming soon" : ` — ${creditLabel(item.credits)}`}</option>)}</select><ChevronDown size={15} /></label>
         <label className="ratio-select"><span>Ratio</span><select value={aspectRatio} onChange={(event) => setAspectRatio(event.target.value)}><option>1:1</option><option>16:9</option><option>9:16</option></select></label>
-        <button className="generate-live" disabled={busy || !prompt.trim()}>{busy ? <LoaderCircle className="spin" size={18} /> : <Send size={17} />} {sourceImage ? "Edit" : "Generate"} · {activeModel.credits} credits</button>
+        <button className="generate-live" disabled={busy || !prompt.trim()}>{busy ? <LoaderCircle className="spin" size={18} /> : <Send size={17} />} {sourceImage ? "Edit" : "Generate"} · {creditLabel(activeModel.credits)}</button>
       </div></form>
       {latestGeneration && <article className="inline-result" key={latestGeneration.id}>
         <div className="inline-result-image"><img src={latestGeneration.imageUrl} alt={latestGeneration.prompt} /></div>
         <div className="inline-result-details"><span>{latestGeneration.operationType === "edit" ? "EDITED" : "CREATED"} WITH {latestGeneration.provider.toUpperCase()}</span><h2>Your image is ready</h2><p>{latestGeneration.prompt}</p><div><a href={latestGeneration.downloadUrl}>Download image</a><button className="edit-result-button" onClick={() => editGeneratedImage(latestGeneration)}>Edit this image</button><button onClick={() => setLatestGeneration(null)}>Create another</button></div></div>
       </article>}
     </section>}
-    {view === "images" && <section className="workspace-panel"><div className="page-heading compact"><span>YOUR LIBRARY</span><h1>My images</h1><button className="icon-button" onClick={loadImages}><RefreshCw size={15} /> Refresh</button></div>{images.length ? <div className="image-grid">{images.map((item) => <article className="image-card" key={item.id}><img src={item.imageUrl} alt={item.prompt} /><div><p>{item.prompt}</p><span>{item.operationType === "edit" ? "Edit" : "Generation"} · {item.provider} · {item.creditCost} credits</span><div className="image-card-actions"><a href={item.downloadUrl}>Download</a><button onClick={() => editGeneratedImage(item)}>Edit</button></div></div></article>)}</div> : <EmptyState icon={<ImageIcon />} title="No images yet" text="Your private generations and edits will appear here." />}</section>}
-    {view === "credits" && <section className="workspace-panel"><div className="page-heading"><span>PUBLIC BETA CHECKOUT</span><h1>Buy Indermit credits</h1></div><div className="bundle-grid beta-bundle-grid">{BUNDLES.map((bundle) => <article className="beta-package" key={bundle.id}><span>{bundle.name}</span><strong>{bundle.price}</strong><p>{bundle.credits} credits · one-time purchase</p><div className="bundle-model-list"><b>Generate or edit with</b>{MODELS.filter((item) => item.id !== "auto").map((item) => <div key={item.id}><span><strong>{item.name}</strong><small>{item.provider} · 1K low quality</small></span><em>{item.credits} {item.credits === 1 ? "credit" : "credits"} / image</em></div>)}</div><div className="package-usage-limit"><b>Public-beta usage limits</b><span>Up to 20 completed images per hour and 60 completed images per day, per account.</span></div><button disabled={!beta.stripeReady || busy || account.creditBalance > 5 || beta.purchaseEligible === false} onClick={() => checkout(bundle.id)}>Buy 100 credits</button></article>)}</div><p className="beta-package-note">You can purchase another package when your balance reaches 5 credits or less.</p><div className="mode-card checkout-bottom-banner"><LockKeyhole size={18} /><div><strong>{beta.stripeReady ? "Checkout with Stripe" : "Stripe checkout is being configured"}</strong>{!beta.stripeReady && <p>Purchasing stays disabled until checkout is available.</p>}</div></div></section>}
+    {view === "images" && <section className="workspace-panel"><div className="page-heading compact"><span>YOUR LIBRARY</span><h1>My images</h1><button className="icon-button" onClick={loadImages}><RefreshCw size={15} /> Refresh</button></div>{images.length ? <div className="image-grid">{images.map((item) => <article className="image-card" key={item.id}><img src={item.imageUrl} alt={item.prompt} /><div><p>{item.prompt}</p><span>{item.operationType === "edit" ? "Edit" : "Generation"} · {item.provider} · {creditLabel(item.creditCost)}</span><div className="image-card-actions"><a href={item.downloadUrl}>Download</a><button onClick={() => editGeneratedImage(item)}>Edit</button></div></div></article>)}</div> : <EmptyState icon={<ImageIcon />} title="No images yet" text="Your private generations and edits will appear here." />}</section>}
+    {view === "credits" && <section className="workspace-panel"><div className="page-heading"><span>PUBLIC BETA CHECKOUT</span><h1>Buy Indermit credits</h1></div><div className="bundle-grid beta-bundle-grid">{BUNDLES.map((bundle) => <article className="beta-package" key={bundle.id}><span>{bundle.name}</span><strong>{formatMoney(bundle.priceUsd)}</strong><p>{bundle.credits} credits · one-time purchase</p><div className="bundle-model-list"><b>Generate or edit with</b>{MODELS.filter((item) => item.id !== "auto").map((item) => <div key={item.id}><span><strong>{item.name}</strong><small>{item.provider} · 1K low quality</small></span><em>{item.credits} {item.credits === 1 ? "credit" : "credits"} / image</em></div>)}</div><div className="package-usage-limit"><b>Public-beta usage limits</b><span>Up to 20 completed images per hour and 60 completed images per day, per account.</span></div><button disabled={!beta.stripeReady || busy || account.creditBalance > 5 || beta.purchaseEligible === false} onClick={() => checkout(bundle.id)}>Buy 100 credits</button></article>)}</div><p className="beta-package-note">You can purchase another package when your balance reaches 5 credits or less.</p><div className="mode-card checkout-bottom-banner"><LockKeyhole size={18} /><div><strong>{beta.stripeReady ? "Checkout with Stripe" : "Stripe checkout is being configured"}</strong>{!beta.stripeReady && <p>Purchasing stays disabled until checkout is available.</p>}</div></div></section>}
     {view === "admin" && beta.role === "admin" && <AdminView data={admin} members={members} onAdjust={adjustCredits} onRefresh={refreshAdmin} refreshing={adminRefreshing} updatedAt={adminUpdatedAt} />}
   </main>
   <SiteFooter />
@@ -298,7 +360,7 @@ function AdminView({ data, members, onAdjust, onRefresh, refreshing, updatedAt }
   return <section className="workspace-panel admin-view"><div className="page-heading compact"><span>OWNER PORTAL</span><h1>Private beta operations</h1><button type="button" className="icon-button" onClick={onRefresh} disabled={refreshing}><RefreshCw className={refreshing ? "spin" : ""} size={15} /> {refreshing ? "Refreshing…" : "Refresh"}</button>{updatedAt && <small className="admin-refresh-time" aria-live="polite">Last updated {formatRefreshTime(updatedAt)}</small>}</div>
     <div className="metric-grid"><Metric label="Current Clerk accounts" value={data.summary.clerkUsers} icon={<Users />} /><Metric label="Indermit DB records" value={data.summary.databaseUserRecords} icon={<Users />} /><Metric label="Received free credits" value={`${data.summary.signupBonusUsers}/25`} icon={<CreditCard />} /><Metric label="Paid beta users" value={`${data.summary.paidBetaUsers}/25`} icon={<Users />} /><Metric label="Generations" value={data.summary.generations} icon={<Sparkles />} /><Metric label="Completed" value={data.summary.completed} tone="good" /><Metric label="Failed" value={data.summary.failed} tone={data.summary.failed ? "bad" : "good"} /></div>
     <UsageDashboard data={data.usage} />
-    <div className="admin-columns"><section className="admin-card"><h2>Model and payment status</h2>{data.models.map((model) => <div className="status-row" key={model.id}><div><strong>{model.provider} · {model.name}</strong><span>{model.credits} credits per image</span></div><em className={model.enabled ? "online" : "offline"}>{model.enabled ? "Available" : "Coming soon"}</em></div>)}<div className="status-row"><div><strong>Stripe</strong><span>Webhook: {data.stripe.webhookReady ? "ready" : "not configured"}</span></div><em className={data.stripe.mode === "test" ? "online" : "offline"}>{data.stripe.mode}</em></div></section>
+    <div className="admin-columns"><section className="admin-card"><h2>Model and payment status</h2>{data.models.map((model) => <div className="status-row" key={model.id}><div><strong>{model.provider} · {model.name}</strong><span>{creditLabel(model.credits)} per image</span></div><em className={model.enabled ? "online" : "offline"}>{model.enabled ? "Available" : "Coming soon"}</em></div>)}<div className="status-row"><div><strong>Stripe</strong><span>Webhook: {data.stripe.webhookReady ? "ready" : "not configured"}</span></div><em className={data.stripe.mode === "test" ? "online" : "offline"}>{data.stripe.mode}</em></div></section>
       <section className="admin-card"><h2>Financial definitions</h2><div className="usage-definitions"><p><strong>Provider cost</strong> Actual returned token usage when available; fixed published pricing or a labeled estimate otherwise.</p><p><strong>Net revenue</strong> Paid credits used, valued after allocated Stripe and Radar fees. Promotional credits count as $0 revenue.</p><p><strong>Gross profit</strong> Net revenue minus provider cost. It excludes tax, chargebacks, owner labor, and costs outside the API request.</p><p><strong>Provider balances</strong> Must still be reconciled with provider billing because standard API keys do not expose every account balance.</p></div></section></div>
     <section className="admin-card"><h2>Beta members</h2>{members.map((member) => <div className="member-row" key={member.user_id}><div><strong>{member.user_id}</strong><span>{member.role} · {member.credit_balance} credits</span></div><div><button onClick={() => onAdjust(member.user_id, 10)}>+10</button><button onClick={() => onAdjust(member.user_id, 100)}>+100</button></div></div>)}</section>
     <section className="admin-card table-card"><h2>Recent image activity</h2><div className="activity-table"><div className="activity-head"><span>User</span><span>Model / action</span><span>Status</span><span>Cost / profit</span><span>Time</span></div>{data.recentGenerations.map((item) => <div className="activity-row" key={item.id}><span>{item.user_id}</span><span>{item.provider} · {item.model}<br />{item.operation_type === "edit" ? "Edit" : "Generation"}</span><span className={`activity-status ${item.status}`}>{item.status}{item.error_code ? ` · ${item.error_code}` : ""}</span><span>{formatMoney(item.provider_cost_usd)} / {formatMoney(item.gross_profit_usd)}<br /><small>{formatCostSource(item.cost_source)}</small></span><span>{formatDate(item.created_at)}</span></div>)}</div></section>
@@ -333,10 +395,10 @@ function Composer({ isSignedIn, onActivate }) {
   const [prompt, setPrompt] = useState("");
   const [model, setModel] = useState("auto");
   const activeModel = MODELS.find((item) => item.id === model);
-  const generateButton = <button className="generate-button preview-generate" disabled={!prompt.trim()} onClick={isSignedIn ? onActivate : undefined}><Send size={16} /> Generate · {activeModel.credits} credits</button>;
-  return <div className="composer"><textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} maxLength={1200} placeholder="Describe the image you want to create…" /><div className="composer-footer"><label className="model-menu"><span className="model-icon"><Sparkles size={15} /></span><span className="model-copy"><small>Model</small><strong>{activeModel.provider} · {activeModel.name}</strong></span><select value={model} onChange={(event) => setModel(event.target.value)}>{MODELS.map((item) => <option key={item.id} value={item.id}>{item.provider} · {item.name} · {item.credits} credits</option>)}</select><ChevronDown size={16} /></label>{isSignedIn ? generateButton : <SignUpButton mode="modal">{generateButton}</SignUpButton>}</div><p className="preview-note">Write your prompt and choose a model. Create an account when you are ready to generate.</p></div>;
+  const generateButton = <button className="generate-button preview-generate" disabled={!prompt.trim()} onClick={isSignedIn ? onActivate : undefined}><Send size={16} /> Generate · {creditLabel(activeModel.credits)}</button>;
+  return <div className="composer"><textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} maxLength={1200} placeholder="Describe the image you want to create…" /><div className="composer-footer"><label className="model-menu"><span className="model-icon"><Sparkles size={15} /></span><span className="model-copy"><small>Model</small><strong>{activeModel.provider} · {activeModel.name}</strong></span><select value={model} onChange={(event) => setModel(event.target.value)}>{MODELS.map((item) => <option key={item.id} value={item.id}>{item.provider} · {item.name} · {creditLabel(item.credits)}</option>)}</select><ChevronDown size={16} /></label>{isSignedIn ? generateButton : <SignUpButton mode="modal">{generateButton}</SignUpButton>}</div><p className="preview-note">Write your prompt and choose a model. Create an account when you are ready to generate.</p></div>;
 }
-function BetaBar() { return <div className="beta-bar"><span className="beta-dot" /> Indermit is in public beta. <span>Accounts are open. Credit purchases are limited.</span></div>; }
+function BetaBar() { return <div className="beta-bar"><span className="beta-dot" /> Indermit is in public beta. <span>Signups are open. Credit purchases are capped at 25 paying accounts.</span></div>; }
 function Header({ signupBonusBalance = 0 }) { return <header className="site-header"><a className="brand" href="/" aria-label="Indermit home"><BrandWordmark /></a><div className="header-actions"><SignedOut><SignInButton mode="modal"><button className="button button-quiet">Sign in</button></SignInButton><SignUpButton mode="modal"><button className="button button-secondary">Create account</button></SignUpButton></SignedOut><SignedIn>{signupBonusBalance > 0 && <CreditBalance balance={signupBonusBalance} promoBalance={signupBonusBalance} />}<UserButton /></SignedIn></div></header>; }
 function CreditBalance({ balance = 0, promoBalance = 0 }) { return <span className={promoBalance > 0 ? "credit-balance free" : "credit-balance"}><strong>{promoBalance > 0 ? promoBalance : balance}</strong> {promoBalance > 0 ? "free credits left" : "credits"}</span>; }
 function SignupBonusCelebration({ credits, onClose }) {
