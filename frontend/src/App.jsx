@@ -16,12 +16,12 @@ const BUNDLES = [
 
 const EXAMPLES = [
   {
-    image: "/examples/perfume.webp",
+    image: "/example-perfume.webp",
     alt: "A black perfume bottle on pale stone with an olive branch shadow",
     prompt: "A matte black perfume bottle on pale travertine, with soft window light and an olive branch casting a shadow.",
   },
   {
-    image: "/examples/alpine-train.webp",
+    image: "/example-alpine-train.webp",
     alt: "A warmly lit train crossing a viaduct above a misty mountain lake",
     prompt: "A night train crossing an alpine viaduct in blue fog, its warm windows reflected in a mountain lake.",
   },
