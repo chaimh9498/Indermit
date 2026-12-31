@@ -3,6 +3,8 @@ import { generateImage, MODEL_CONFIG } from "./providers.js";
 import { createCheckoutSession, verifyStripeSignature } from "./stripe.js";
 import { base64ToBytes, bytesToBase64, constantTimeEqual, corsHeaders, hmacHex, json, safeErrorCode, sha256Hex } from "./utils.js";
 
+const SIGNUP_BONUS_CREDITS = 2;
+
 export default {
   async fetch(request, env, context) {
     const cors = corsHeaders(request, env);
@@ -15,7 +17,7 @@ export default {
       if (request.method === "GET" && url.pathname === "/v1/health") {
         response = json({ ok: true, service: "indermit-api", privateBeta: env.PRIVATE_BETA === "true" });
       } else if (request.method === "GET" && url.pathname === "/v1/promotions/signup-bonus") {
-        response = await getPublicSignupPromotion(env);
+        response = json({ available: true, credits: SIGNUP_BONUS_CREDITS });
       } else if (request.method === "POST" && url.pathname === "/v1/webhooks/stripe") {
         response = await handleStripeWebhook(request, env);
       } else if (request.method === "GET" && url.pathname.startsWith("/v1/images/")) {
@@ -36,15 +38,6 @@ export default {
     }
   },
 };
-
-async function getPublicSignupPromotion(env) {
-  const maximum = positiveInteger(env.SIGNUP_BONUS_USERS, 25);
-  const count = await env.DB.prepare("SELECT COUNT(*) AS count FROM signup_credit_grants").first();
-  return json({
-    available: Number(count?.count || 0) < maximum,
-    credits: positiveInteger(env.SIGNUP_BONUS_CREDITS, 2),
-  });
-}
 
 async function getClerkUserCount(env) {
   if (!env.CLERK_SECRET_KEY) return null;
@@ -219,20 +212,14 @@ async function getPaidBetaCapacity(env, userId) {
 }
 
 async function getSignupCreditPromotion(env, userId) {
-  const maximum = positiveInteger(env.SIGNUP_BONUS_USERS, 25);
-  const [count, grant] = await Promise.all([
-    env.DB.prepare("SELECT COUNT(*) AS count FROM signup_credit_grants").first(),
-    env.DB.prepare(
-      `SELECT g.credits, g.celebration_seen_at, u.promo_credit_balance
-       FROM signup_credit_grants g
-       JOIN users u ON u.user_id = g.user_id
-       WHERE g.user_id = ?`,
-    ).bind(userId).first(),
-  ]);
-  const claimed = Number(count?.count || 0);
+  const grant = await env.DB.prepare(
+    `SELECT g.credits, g.celebration_seen_at, u.promo_credit_balance
+     FROM signup_credit_grants g
+     JOIN users u ON u.user_id = g.user_id
+     WHERE g.user_id = ?`,
+  ).bind(userId).first();
   return {
-    signupBonusCredits: positiveInteger(env.SIGNUP_BONUS_CREDITS, 2),
-    signupBonusRemaining: Math.max(0, maximum - claimed),
+    signupBonusCredits: grant?.credits ?? SIGNUP_BONUS_CREDITS,
     signupBonusBalance: Number(grant?.promo_credit_balance || 0),
     receivedSignupBonus: Boolean(grant),
     signupBonusCelebrationPending: Boolean(grant && !grant.celebration_seen_at),
@@ -416,29 +403,18 @@ function maskUserId(userId = "") {
 }
 
 async function ensureUser(env, userId) {
-  const created = await env.DB.prepare(
-    "INSERT OR IGNORE INTO users (user_id, free_generations_remaining) VALUES (?, 0)",
-  ).bind(userId).run();
-  if (!created.meta?.changes) return;
-
-  const maximum = positiveInteger(env.SIGNUP_BONUS_USERS, 25);
-  const credits = positiveInteger(env.SIGNUP_BONUS_CREDITS, 2);
-  const referenceId = `signup-bonus:${userId}`;
   await env.DB.batch([
     env.DB.prepare(
+      "INSERT OR IGNORE INTO users (user_id, free_generations_remaining) VALUES (?, 0)",
+    ).bind(userId),
+    env.DB.prepare(
       `INSERT OR IGNORE INTO signup_credit_grants (user_id, credits)
-       SELECT ?, ? WHERE (SELECT COUNT(*) FROM signup_credit_grants) < ?`,
-    ).bind(userId, credits, maximum),
-    env.DB.prepare(
-      `UPDATE users SET credit_balance = credit_balance + ?, promo_credit_balance = promo_credit_balance + ?, updated_at = CURRENT_TIMESTAMP
-       WHERE user_id = ?
-       AND EXISTS (SELECT 1 FROM signup_credit_grants WHERE user_id = ?)
-       AND NOT EXISTS (SELECT 1 FROM credit_ledger WHERE reference_id = ?)`,
-    ).bind(credits, credits, userId, userId, referenceId),
-    env.DB.prepare(
-      `INSERT OR IGNORE INTO credit_ledger (id, user_id, amount, kind, reference_id, description)
-       SELECT ?, ?, ?, 'adjustment', ?, 'Launch signup bonus' WHERE changes() = 1`,
-    ).bind(crypto.randomUUID(), userId, credits, referenceId),
+       SELECT ?, ? WHERE NOT EXISTS (
+         SELECT 1 FROM paid_beta_slots WHERE user_id = ? AND status = 'paid'
+       ) AND NOT EXISTS (
+         SELECT 1 FROM credit_ledger WHERE user_id = ? AND kind = 'purchase'
+       )`,
+    ).bind(userId, SIGNUP_BONUS_CREDITS, userId, userId),
   ]);
 }
 

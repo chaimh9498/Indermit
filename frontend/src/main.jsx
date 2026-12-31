@@ -43,7 +43,6 @@ function Root() {
     signUp: {
       start: {
         title: `Sign up to receive ${signupBonusCredits} free ${signupBonusCredits === 1 ? "credit" : "credits"}`,
-        subtitle: "Available during the limited launch offer.",
       },
     },
   } : undefined;
