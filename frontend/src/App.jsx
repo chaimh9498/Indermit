@@ -91,7 +91,7 @@ function App({ signupBonusCredits }) {
     ? <Studio getToken={getToken} beta={beta} />
     : <Landing signupBonusCredits={signupBonusCredits} accessCode={accessCode} accessError={accessError} accessOpen={accessOpen} accessBusy={accessBusy} betaLoading={beta.loading} isSignedIn={isSignedIn} signupBonusBalance={beta.signupBonusBalance} onAccessCode={setAccessCode} onAccessOpen={setAccessOpen} onActivate={activateBeta} />;
 
-  return <>{content}{showSignupBonus && <SignupBonusCelebration credits={beta.signupBonusCredits || 2} onClose={dismissSignupBonus} />}</>;
+  return <>{content}{showSignupBonus && <SignupBonusCelebration credits={beta.signupBonusCredits} onClose={dismissSignupBonus} />}</>;
 }
 
 function Landing(props) {
@@ -134,7 +134,7 @@ function LandingDetails({ signupBonusCredits }) {
           One-time purchase and the minimum paid pack.
         </p>
         {signupBonusCredits > 0 && (
-          <p>Every free account gets {creditLabel(signupBonusCredits)} to start.</p>
+          <p>Every free account gets {signupBonusCredits} free {signupBonusCredits === 1 ? "credit" : "credits"} to start.</p>
         )}
         <p>Checkout requires a verified email. New purchases are limited to 25 paying accounts during the beta. Existing paying accounts can top up at a balance of 5 credits or less.</p>
         <ul className="landing-models">

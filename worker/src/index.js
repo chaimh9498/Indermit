@@ -3,7 +3,7 @@ import { generateImage, MODEL_CONFIG } from "./providers.js";
 import { createCheckoutSession, verifyStripeSignature } from "./stripe.js";
 import { base64ToBytes, bytesToBase64, constantTimeEqual, corsHeaders, hmacHex, json, safeErrorCode, sha256Hex } from "./utils.js";
 
-const SIGNUP_BONUS_CREDITS = 2;
+const SIGNUP_BONUS_CREDITS = 4;
 
 export default {
   async fetch(request, env, context) {
@@ -408,12 +408,14 @@ async function ensureUser(env, userId) {
       "INSERT OR IGNORE INTO users (user_id, free_generations_remaining) VALUES (?, 0)",
     ).bind(userId),
     env.DB.prepare(
-      `INSERT OR IGNORE INTO signup_credit_grants (user_id, credits)
+      `INSERT INTO signup_credit_grants (user_id, credits)
        SELECT ?, ? WHERE NOT EXISTS (
          SELECT 1 FROM paid_beta_slots WHERE user_id = ? AND status = 'paid'
        ) AND NOT EXISTS (
          SELECT 1 FROM credit_ledger WHERE user_id = ? AND kind = 'purchase'
-       )`,
+       )
+       ON CONFLICT (user_id) DO UPDATE SET credits = excluded.credits
+       WHERE signup_credit_grants.credits < excluded.credits`,
     ).bind(userId, SIGNUP_BONUS_CREDITS, userId, userId),
   ]);
 }
